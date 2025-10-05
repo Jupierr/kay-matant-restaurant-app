@@ -1,0 +1,1180 @@
+import React, { useState, useEffect, useMemo } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from 'firebase/auth';
+import { 
+    getFirestore, doc, addDoc, onSnapshot, collection, query, 
+    updateDoc, deleteDoc, setDoc, setLogLevel 
+} from 'firebase/firestore';
+import { 
+    Activity, ChefHat, User, Utensils, Loader2, CheckCheck, 
+    X, Wallet, ChevronDown, ChevronUp, Clock, Key,
+    Instagram, Facebook, Twitter, Linkedin, Youtube, Globe, Star
+} from 'lucide-react';
+
+// --- Configuration and Constants ---
+const CHEF_CODE = 'MATANT2024'; 
+
+// --- Global Variables and Firebase Setup (MUST be available in the Canvas Environment) ---
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+
+// Initialize Firebase App and Services
+let app, db, auth;
+if (firebaseConfig) {
+    try {
+        app = initializeApp(firebaseConfig);
+        db = getFirestore(app);
+        auth = getAuth(app);
+        setLogLevel('debug'); // Enable debug logging for troubleshooting
+    } catch (error) {
+        console.error('Failed to initialize Firebase services:', error);
+    }
+}
+
+// --- Translation Data ---
+const translations = {
+    en: {
+        app_name: "Kay Matant",
+        view_customer: "Customer",
+        view_chef: "Chef/Admin",
+        view_cashier: "Cashier",
+        welcome: "Welcome to Kay Matant!",
+        menu_title: "Today's Menu",
+        menu_empty: "The kitchen is preparing the menu. Please check back soon!",
+        cart_title: "Your Cart",
+        cart_empty: "Cart is empty.",
+        input_name: "Your Name for the Order",
+        input_schedule: "Scheduled Time (Optional, leave blank for ASAP)",
+        button_place_order: "Place Order",
+        order_success: "Order placed successfully! Your status is now showing above.",
+        order_active: "Your Order is Active!",
+        order_status: "Current Status:",
+        order_scheduled_for: "Scheduled For:",
+        order_items: "Items Ordered:",
+        order_total: "Total:",
+        status_new: "New",
+        status_preparing: "Preparing",
+        status_ready: "Ready",
+        status_delivered: "Delivered",
+        chef_portal: "Chef Access Portal",
+        chef_prompt: "Enter the secret key to manage the menu and fulfill orders.",
+        chef_key: "Secret Chef Key",
+        chef_login_button: "Log In and Access",
+        chef_orders_title: "Chef Active Orders",
+        cashier_orders_title: "Cashier Active Orders",
+        chef_manage_menu: "Manage Menu",
+        chef_add_item: "Add New Item",
+        chef_name_placeholder: "Name (e.g., Haitian Patties)",
+        chef_price_placeholder: "Price (e.g., 5.99)",
+        chef_desc_placeholder: "Description",
+        chef_img_label: "Optional Item Picture (Max 500KB)",
+        chef_add_button: "Add Item",
+        chef_current_menu: "Current Menu Items",
+        chef_start_prep: "Start Preparing (1/3)",
+        chef_mark_ready: "Mark as Ready (2/3)",
+        chef_mark_delivered: "Mark as Delivered (3/3)",
+        chef_completed: "Completed",
+        general_asap: "ASAP",
+        auth_connecting: "Connecting to Kay Matant...",
+        auth_authenticating: "Authenticating user.",
+        auth_error: "Authentication is not ready.",
+        auth_granted: "Access Granted! Welcome, Chef.",
+        auth_incorrect: "Incorrect Secret Chef Key.",
+        feedback_title: "Customer Reviews",
+        feedback_average: "Average Rating",
+        feedback_leave: "Leave a Review",
+        feedback_comment: "Your Comment/Feedback (Optional)",
+        feedback_button: "Submit Review",
+        feedback_success: "Thank you! Your feedback has been submitted.",
+        feedback_recent: "Recent Comments",
+        feedback_none: "Be the first to leave a review!",
+    },
+    fr: {
+        app_name: "Kay Matant",
+        view_customer: "Client",
+        view_chef: "Chef/Admin",
+        view_cashier: "Caissier",
+        welcome: "Bienvenue chez Kay Matant !",
+        menu_title: "Menu du Jour",
+        menu_empty: "La cuisine prépare le menu. Veuillez revenir bientôt !",
+        cart_title: "Votre Panier",
+        cart_empty: "Le panier est vide.",
+        input_name: "Votre Nom pour la Commande",
+        input_schedule: "Heure Prévue (Facultatif, laisser vide pour ASAP)",
+        button_place_order: "Passer la Commande",
+        order_success: "Commande passée avec succès ! Votre statut est maintenant affiché ci-dessus.",
+        order_active: "Votre Commande est Active !",
+        order_status: "Statut Actuel :",
+        order_scheduled_for: "Prévu Pour :",
+        order_items: "Articles Commandés :",
+        order_total: "Total :",
+        status_new: "Nouveau",
+        status_preparing: "Préparation",
+        status_ready: "Prêt",
+        status_delivered: "Livré",
+        chef_portal: "Portail d'Accès Chef",
+        chef_prompt: "Entrez la clé secrète pour gérer le menu et exécuter les commandes.",
+        chef_key: "Clé Secrète du Chef",
+        chef_login_button: "Se Connecter et Accéder",
+        chef_orders_title: "Commandes Actives du Chef",
+        cashier_orders_title: "Commandes Actives du Caissier",
+        chef_manage_menu: "Gérer le Menu",
+        chef_add_item: "Ajouter un Nouvel Article",
+        chef_name_placeholder: "Nom (ex : Pâtés Haïtiens)",
+        chef_price_placeholder: "Prix (ex : 5,99)",
+        chef_desc_placeholder: "Description",
+        chef_img_label: "Image d'Article Optionnelle (Max 500KB)",
+        chef_add_button: "Ajouter l'Article",
+        chef_current_menu: "Articles de Menu Actuels",
+        chef_start_prep: "Commencer la Préparation (1/3)",
+        chef_mark_ready: "Marquer comme Prêt (2/3)",
+        chef_mark_delivered: "Marquer comme Livré (3/3)",
+        chef_completed: "Complété",
+        general_asap: "ASAP",
+        auth_connecting: "Connexion à Kay Matant...",
+        auth_authenticating: "Authentification de l'utilisateur.",
+        auth_error: "L'authentification n'est pas prête.",
+        auth_granted: "Accès Accordé ! Bienvenue, Chef.",
+        auth_incorrect: "Clé Secrète du Chef Incorrecte.",
+        feedback_title: "Avis Clients",
+        feedback_average: "Note Moyenne",
+        feedback_leave: "Laisser un Avis",
+        feedback_comment: "Votre Commentaire/Avis (Facultatif)",
+        feedback_button: "Soumettre l'Avis",
+        feedback_success: "Merci ! Votre avis a été soumis.",
+        feedback_recent: "Commentaires Récents",
+        feedback_none: "Soyez le premier à laisser un avis !",
+    }
+};
+
+// --- Utility Functions ---
+
+// Base path helper for public data (accessible by any authenticated user)
+const getPublicCollectionPath = (collectionName) => {
+    return `artifacts/${appId}/public/data/${collectionName}`;
+};
+
+// Tailwind utility for primary button styling
+const Button = ({ children, onClick, className = '', disabled = false }) => {
+    return (
+        <button
+            onClick={onClick}
+            disabled={disabled}
+            className={`px-4 py-2 font-semibold text-white transition duration-200 rounded-lg shadow-md ${
+                disabled 
+                    ? 'bg-gray-400 cursor-not-allowed' 
+                    : 'bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2'
+            } ${className}`}
+        >
+            {children}
+        </button>
+    );
+};
+
+// Helper component for social media links
+const SocialLink = ({ icon: Icon, href, label }) => (
+    <a 
+        href={href} 
+        target="_blank" 
+        rel="noopener noreferrer" 
+        className="text-gray-500 hover:text-indigo-600 transition duration-150"
+        title={label}
+    >
+        <Icon className="w-5 h-5" />
+    </a>
+);
+
+// Star Rating Display Component
+const RatingDisplay = ({ rating, size = 5 }) => {
+    const fullStars = Math.floor(rating);
+    const halfStar = rating % 1 >= 0.5 ? 1 : 0;
+    const emptyStars = size - fullStars - halfStar;
+
+    return (
+        <div className="flex items-center space-x-0.5">
+            {Array.from({ length: fullStars }, (_, i) => (
+                <Star key={`full-${i}`} className="w-5 h-5 fill-yellow-400 text-yellow-400" />
+            ))}
+            {halfStar === 1 && (
+                // Simple representation for half star
+                <Star key="half" className="w-5 h-5 fill-yellow-400 text-yellow-400 opacity-50" />
+            )}
+            {Array.from({ length: emptyStars }, (_, i) => (
+                <Star key={`empty-${i}`} className="w-5 h-5 text-gray-300" />
+            ))}
+            <span className="ml-2 text-lg font-bold text-gray-800">
+                {rating > 0 ? rating : 'N/A'}
+            </span>
+        </div>
+    );
+};
+
+// --- Chef Session Login Component ---
+const ChefLogin = ({ isAuthReady, onLoginSuccess, t }) => {
+    const [chefKey, setChefKey] = useState('');
+    const [message, setMessage] = useState('');
+    const [loading, setLoading] = useState(false);
+
+    const handleLogin = () => {
+        if (!isAuthReady) {
+            setMessage(t.auth_error);
+            return;
+        }
+
+        setLoading(true);
+        setMessage('');
+
+        setTimeout(() => {
+            if (chefKey === CHEF_CODE) {
+                setMessage(t.auth_granted);
+                onLoginSuccess(true);
+            } else {
+                setMessage(t.auth_incorrect);
+                setChefKey('');
+            }
+            setLoading(false);
+        }, 500);
+    };
+
+    return (
+        <div className="p-8 bg-white rounded-xl shadow-2xl max-w-lg mx-auto border-t-4 border-indigo-600">
+            <h2 className="text-3xl font-bold mb-4 text-center text-indigo-700 flex items-center justify-center">
+                <ChefHat className="w-8 h-8 mr-2" /> {t.chef_portal}
+            </h2>
+            <p className="text-center text-gray-600 mb-6">
+                {t.chef_prompt}
+            </p>
+
+            <div className="space-y-4">
+                <div className="relative">
+                    <input
+                        type="password"
+                        placeholder={t.chef_key}
+                        value={chefKey}
+                        onChange={(e) => setChefKey(e.target.value)}
+                        className="w-full p-3 pl-10 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                        disabled={loading}
+                    />
+                    <Key className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 transform -translate-y-1/2" />
+                </div>
+
+                <Button 
+                    onClick={handleLogin} 
+                    disabled={!isAuthReady || loading || !chefKey} 
+                    className="w-full"
+                >
+                    {loading ? <Loader2 className="w-5 h-5 animate-spin mx-auto" /> : t.chef_login_button}
+                </Button>
+
+                {message && (
+                    <div className={`mt-4 p-3 rounded-lg text-center ${message.includes(t.auth_granted.substring(0, 5)) ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
+                        {message}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+};
+
+// --- Shared Order View Component for Chef and Cashier ---
+
+const getStatusColor = (status) => {
+    switch (status) {
+        case 0: return 'bg-yellow-100 text-yellow-800'; // New
+        case 1: return 'bg-blue-100 text-blue-800';    // Preparing
+        case 2: return 'bg-green-100 text-green-800';  // Ready
+        case 3: return 'bg-gray-100 text-gray-800';    // Delivered
+        default: return 'bg-gray-100 text-gray-800';
+    }
+};
+
+const OrderFulfillmentView = ({ db, orders, isAuthReady, viewRole, t }) => {
+    
+    // Explicitly filter out delivered orders and sort by status then time.
+    const sortedOrders = useMemo(() => {
+        return [...orders]
+            .filter(o => o.status < 3) // Only show active orders (New, Preparing, Ready)
+            .sort((a, b) => a.status - b.status || a.createdAt - b.createdAt); 
+    }, [orders]);
+
+    const handleUpdateStatus = async (orderId, currentStatus) => {
+        if (!db || !isAuthReady) return;
+
+        const newStatus = currentStatus < 3 ? currentStatus + 1 : 3;
+        let statusText;
+        switch (newStatus) {
+            case 1: statusText = t.status_preparing; break;
+            case 2: statusText = t.status_ready; break;
+            case 3: statusText = t.status_delivered; break;
+            default: statusText = t.status_new;
+        }
+
+        try {
+            await updateDoc(doc(db, getPublicCollectionPath('orders'), orderId), { 
+                status: newStatus,
+                statusText: statusText
+            });
+            console.log(`Order ${orderId} updated to status ${statusText}`);
+        } catch (error) {
+            console.error('Error updating order status:', error);
+        }
+    };
+    
+    // Determine the next button action label
+    const getNextActionLabel = (status) => {
+        switch (status) {
+            case 0: return t.chef_start_prep;
+            case 1: return t.chef_mark_ready;
+            case 2: return t.chef_mark_delivered;
+            default: return t.chef_completed;
+        }
+    }
+
+    const title = viewRole === 'Chef' ? t.chef_orders_title : t.cashier_orders_title;
+
+    return (
+        <div className="p-6 bg-white rounded-xl shadow-xl">
+            <h2 className="text-2xl font-bold mb-4 flex items-center text-gray-800">
+                {viewRole === 'Chef' ? 
+                    <ChefHat className="w-6 h-6 mr-2 text-indigo-600" /> : 
+                    <Activity className="w-6 h-6 mr-2 text-indigo-600" />
+                } 
+                {title} ({sortedOrders.length})
+            </h2>
+            <div className="space-y-4">
+                {sortedOrders.length === 0 ? (
+                    <p className="text-gray-500 italic">No active orders yet.</p>
+                ) : (
+                    sortedOrders.map(order => (
+                        <div key={order.id} className="p-4 border-l-4 border-indigo-500 bg-white shadow-lg rounded-lg">
+                            <div className="flex justify-between items-start mb-2">
+                                <div>
+                                    <h3 className="font-bold text-lg">{t.order_total.replace(':', '')} #{order.id.substring(0, 8)}</h3>
+                                    <p className="text-sm text-gray-600 flex items-center">
+                                         <Clock className="w-4 h-4 mr-1 text-indigo-600" /> {t.order_scheduled_for.replace(':', '')} <span className="font-semibold ml-1 text-indigo-700">{order.scheduledAt || t.general_asap}</span>
+                                    </p>
+                                    <p className="text-xs text-gray-500 mt-0.5">
+                                        Placed: {new Date(order.createdAt).toLocaleTimeString()} for {order.customerName}
+                                    </p>
+                                </div>
+                                <span className={`text-xs font-semibold px-2 py-1 rounded-full ${getStatusColor(order.status)}`}>
+                                    {order.statusText}
+                                </span>
+                            </div>
+                            
+                            {/* Items List */}
+                            <ul className="list-disc pl-5 mb-3 text-gray-700 space-y-1">
+                                {order.items.map((item, index) => (
+                                    <li key={index} className="text-sm">
+                                        {item.quantity}x {item.name} (${item.price.toFixed(2)})
+                                    </li>
+                                ))}
+                            </ul>
+                            <p className="font-semibold text-gray-800">{t.order_total} ${order.total.toFixed(2)}</p>
+
+                            {/* Status Button */}
+                            <div className="mt-3 flex justify-end">
+                                {order.status < 3 ? (
+                                    <Button onClick={() => handleUpdateStatus(order.id, order.status)} disabled={!isAuthReady}>
+                                        {getNextActionLabel(order.status)}
+                                    </Button>
+                                ) : (
+                                    <span className="text-green-600 font-semibold flex items-center">
+                                        <CheckCheck className="w-5 h-5 mr-1" /> {t.chef_completed}
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                    ))
+                )}
+            </div>
+        </div>
+    );
+}
+
+// Menu Item Management Component (Used by Chef)
+const MenuItemManager = ({ db, userId, menuItems, isAuthReady, t }) => {
+    const [name, setName] = useState('');
+    const [price, setPrice] = useState('');
+    const [description, setDescription] = useState('');
+    const [image, setImage] = useState(null); // State for Base64 image
+    const [uploadError, setUploadError] = useState(''); // State for image upload errors
+
+    const handleImageChange = (e) => {
+        setUploadError('');
+        const file = e.target.files[0];
+        if (!file) return;
+
+        // Limiting file size to 500KB to mitigate Firestore document size limits (1MB max)
+        if (file.size > 500 * 1024) {
+            setUploadError(t.chef_img_label.replace(' (Max 500KB)', ' too large. Max 500KB.'));
+            setImage(null);
+            return;
+        }
+
+        const reader = new FileReader();
+        reader.onloadend = () => {
+            setImage(reader.result); // Store Base64 string
+        };
+        reader.onerror = () => {
+            setUploadError('Failed to read image file.');
+            setImage(null);
+        };
+        reader.readAsDataURL(file);
+    };
+
+    const handleAddItem = async () => {
+        if (!db || !isAuthReady || !name || !price || !description) return;
+
+        const parsedPrice = parseFloat(price);
+        if (isNaN(parsedPrice) || parsedPrice <= 0) {
+             console.error('Invalid price entered. Price must be a positive number.');
+             return; 
+        }
+
+        const newItem = {
+            name: name.trim(),
+            price: parsedPrice,
+            description: description.trim(),
+            imageBase64: image, // NEW: Include Base64 image data (optional)
+            createdAt: Date.now(),
+        };
+
+        try {
+            await addDoc(collection(db, getPublicCollectionPath('menuItems')), newItem);
+            setName('');
+            setPrice('');
+            setDescription('');
+            setImage(null); // Clear image state
+            setUploadError('');
+            console.log('Menu item added successfully.');
+        } catch (error) {
+            console.error('Error adding menu item:', error);
+        }
+    };
+
+    const handleDeleteItem = async (itemId) => {
+        if (!db || !isAuthReady) return;
+        try {
+            await deleteDoc(doc(db, getPublicCollectionPath('menuItems'), itemId));
+            console.log(`Menu item ${itemId} deleted.`);
+        } catch (error) {
+            console.error('Error deleting menu item:', error);
+        }
+    };
+
+    return (
+        <div className="p-6 bg-white rounded-xl shadow-xl">
+            <h2 className="text-2xl font-bold mb-4 flex items-center text-gray-800">
+                <Utensils className="w-6 h-6 mr-2 text-indigo-600" /> {t.chef_manage_menu}
+            </h2>
+            
+            {/* Add Item Form */}
+            <div className="mb-8 p-4 bg-gray-50 rounded-lg border border-gray-200">
+                <h3 className="text-lg font-semibold mb-3">{t.chef_add_item}</h3>
+                <input
+                    type="text"
+                    placeholder={t.chef_name_placeholder}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="w-full p-2 mb-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                />
+                <input
+                    type="number"
+                    placeholder={t.chef_price_placeholder}
+                    value={price}
+                    onChange={(e) => setPrice(e.target.value)}
+                    className="w-full p-2 mb-2 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                />
+                <textarea
+                    placeholder={t.chef_desc_placeholder}
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className="w-full p-2 mb-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+                    rows="2"
+                />
+                
+                {/* Image Input */}
+                <label className="block text-sm font-medium text-gray-700 mb-1">
+                    {t.chef_img_label}
+                </label>
+                <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleImageChange}
+                    className="w-full p-2 mb-2 border border-gray-300 rounded-lg bg-white text-gray-700 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
+                />
+                
+                {/* Image Preview and Error */}
+                {uploadError && (
+                    <p className="text-red-500 text-sm mb-2 flex items-center">
+                        <X className="w-4 h-4 mr-1"/>{uploadError}
+                    </p>
+                )}
+                {image && (
+                    <div className="mb-3 p-2 border border-green-300 rounded-lg flex items-center justify-between bg-green-50">
+                        <img src={image} alt="Preview" className="w-16 h-16 object-cover rounded-md" />
+                        <p className="text-sm text-green-700">Image loaded for upload.</p>
+                        <button onClick={() => setImage(null)} className="text-red-500 hover:text-red-700">Clear</button>
+                    </div>
+                )}
+
+
+                <Button onClick={handleAddItem} disabled={!isAuthReady || !name || !price || !description}>
+                    {t.chef_add_button}
+                </Button>
+            </div>
+
+            {/* Current Menu List */}
+            <h3 className="text-xl font-semibold mb-3">{t.chef_current_menu} ({menuItems.length})</h3>
+            <div className="space-y-3">
+                {menuItems.length === 0 ? (
+                    <p className="text-gray-500 italic">{t.menu_empty}</p>
+                ) : (
+                    menuItems.map(item => (
+                        <div key={item.id} className="flex justify-between items-start p-3 bg-white border border-gray-200 rounded-lg shadow-sm hover:shadow-md transition duration-150">
+                            <div className="flex items-center space-x-3">
+                                {item.imageBase64 ? (
+                                    <img 
+                                        src={item.imageBase64} 
+                                        alt={item.name} 
+                                        className="w-16 h-16 object-cover rounded-md flex-shrink-0 border border-gray-300" 
+                                    />
+                                ) : (
+                                    <div className="w-16 h-16 bg-gray-200 rounded-md flex items-center justify-center flex-shrink-0">
+                                        <Utensils className="w-6 h-6 text-gray-500" />
+                                    </div>
+                                )}
+                                <div>
+                                    <p className="font-semibold text-gray-800">{item.name} (${item.price.toFixed(2)})</p>
+                                    <p className="text-sm text-gray-500">{item.description}</p>
+                                </div>
+                            </div>
+                            <button 
+                                onClick={() => handleDeleteItem(item.id)}
+                                className="text-red-500 hover:text-red-700 p-1 rounded-full hover:bg-red-50 transition duration-150"
+                                title="Delete Item"
+                            >
+                                <X className="w-5 h-5" />
+                            </button>
+                        </div>
+                    ))
+                )}
+            </div>
+        </div>
+    );
+};
+
+// --- New Feedback Component ---
+const FeedbackSection = ({ db, userId, feedback, isAuthReady, t }) => {
+    const [rating, setRating] = useState(0);
+    const [comment, setComment] = useState('');
+    const [isSubmitted, setIsSubmitted] = useState(false);
+
+    // Calculate average rating
+    const { averageRating, count } = useMemo(() => {
+        if (feedback.length === 0) return { averageRating: 0, count: 0 };
+        const total = feedback.reduce((sum, f) => sum + (f.rating || 0), 0);
+        return { averageRating: (total / feedback.length).toFixed(1), count: feedback.length };
+    }, [feedback]);
+
+    const handleStarClick = (newRating) => {
+        setRating(newRating);
+    };
+
+    const handleSubmitFeedback = async () => {
+        if (!db || !isAuthReady || rating === 0) return;
+
+        const newFeedback = {
+            userId: userId,
+            rating: rating,
+            comment: comment.trim(),
+            createdAt: Date.now(),
+        };
+
+        try {
+            await addDoc(collection(db, getPublicCollectionPath('feedback')), newFeedback);
+            setRating(0);
+            setComment('');
+            setIsSubmitted(true);
+            setTimeout(() => setIsSubmitted(false), 5000);
+            console.log('Feedback submitted successfully.');
+        } catch (error) {
+            console.error('Error submitting feedback:', error);
+        }
+    };
+
+    return (
+        <div className="p-6 bg-white rounded-xl shadow-xl mt-8">
+            <h3 className="text-2xl font-bold mb-4 text-gray-800 flex items-center">
+                <Star className="w-6 h-6 mr-2 text-yellow-500 fill-yellow-500" /> {t.feedback_title}
+            </h3>
+
+            {/* Average Rating Display */}
+            <div className="mb-6 p-4 bg-indigo-50 rounded-lg border-l-4 border-indigo-600">
+                <p className="text-lg font-semibold text-indigo-800">{t.feedback_average} ({count} {count === 1 ? 'vote' : 'votes'})</p>
+                <RatingDisplay rating={parseFloat(averageRating)} size={5} />
+            </div>
+
+            {/* Submission Form */}
+            <div className="mb-6 border-t pt-4">
+                <h4 className="text-xl font-semibold mb-3">{t.feedback_leave}</h4>
+                {isSubmitted && (
+                    <div className="mb-3 p-3 bg-green-100 text-green-700 rounded-lg flex items-center">
+                        <CheckCheck className="w-5 h-5 mr-2" /> {t.feedback_success}
+                    </div>
+                )}
+
+                <div className="flex space-x-1 mb-3">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                        <Star
+                            key={star}
+                            className={`w-8 h-8 cursor-pointer transition-colors duration-150 ${
+                                star <= rating ? 'fill-yellow-400 text-yellow-400' : 'text-gray-300 hover:text-yellow-300'
+                            }`}
+                            onClick={() => handleStarClick(star)}
+                        />
+                    ))}
+                    {rating > 0 && <span className="ml-2 text-lg font-bold text-gray-700">{rating}/5</span>}
+                </div>
+
+                <textarea
+                    placeholder={t.feedback_comment}
+                    value={comment}
+                    onChange={(e) => setComment(e.target.value)}
+                    className="w-full p-2 mb-3 border border-gray-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500 resize-none"
+                    rows="3"
+                />
+                
+                <Button onClick={handleSubmitFeedback} disabled={!isAuthReady || rating === 0}>
+                    {t.feedback_button}
+                </Button>
+            </div>
+
+            {/* Recent Comments Display */}
+            <h4 className="text-xl font-semibold mt-6 mb-3 border-t pt-4">{t.feedback_recent}</h4>
+            <div className="space-y-3 max-h-60 overflow-y-auto pr-2">
+                {feedback.length === 0 ? (
+                    <p className="text-gray-500 italic">{t.feedback_none}</p>
+                ) : (
+                    feedback.slice(0, 5).map((f, index) => (
+                        <div key={index} className="p-3 bg-gray-50 rounded-lg shadow-sm border border-gray-200">
+                            <div className="flex justify-between items-center">
+                                <RatingDisplay rating={f.rating} size={5} />
+                                <span className="text-xs text-gray-500">
+                                    {new Date(f.createdAt).toLocaleDateString()}
+                                </span>
+                            </div>
+                            {f.comment && <p className="mt-1 text-gray-700 italic text-sm">"{f.comment}"</p>}
+                            <p className="mt-1 text-xs text-gray-600 font-semibold">
+                                Customer ID: {f.userId ? f.userId.substring(0, 8) + '...' : 'Anonymous'}
+                            </p>
+                        </div>
+                    ))
+                )}
+            </div>
+        </div>
+    );
+};
+
+// Customer Ordering Component
+const CustomerOrderingView = ({ db, userId, menuItems, orders, feedback, isAuthReady, t }) => {
+    const [cart, setCart] = useState([]);
+    const [isCartOpen, setIsCartOpen] = useState(false);
+    const [name, setName] = useState('');
+    const [scheduleTime, setScheduleTime] = useState(''); 
+    const [orderSuccess, setOrderSuccess] = useState(false);
+    
+    // Total calculation
+    const cartTotal = useMemo(() => 
+        cart.reduce((sum, item) => sum + item.price * item.quantity, 0), [cart]);
+
+    // Track customer's active order status
+    const activeOrder = useMemo(() => 
+        orders.find(order => order.customerId === userId && order.status < 3), 
+        [orders, userId]);
+
+    // Handlers
+    const handleAddToCart = (item) => {
+        setCart(prev => {
+            const existing = prev.find(i => i.id === item.id);
+            if (existing) {
+                return prev.map(i => 
+                    i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i
+                );
+            }
+            return [...prev, { ...item, quantity: 1 }];
+        });
+        setIsCartOpen(true);
+    };
+
+    const updateQuantity = (itemId, delta) => {
+        setCart(prev => {
+            const newCart = prev.map(i => 
+                i.id === itemId ? { ...i, quantity: i.quantity + delta } : i
+            ).filter(i => i.quantity > 0);
+            if (newCart.length === 0) setIsCartOpen(false);
+            return newCart;
+        });
+    };
+
+    const handlePlaceOrder = async () => {
+        if (!db || !isAuthReady || cart.length === 0 || !name) return;
+
+        const scheduledAt = scheduleTime || t.general_asap;
+
+        const newOrder = {
+            customerId: userId,
+            customerName: name.trim(),
+            items: cart.map(item => ({ id: item.id, name: item.name, price: item.price, quantity: item.quantity })),
+            total: cartTotal,
+            status: 0, 
+            statusText: t.status_new,
+            createdAt: Date.now(),
+            scheduledAt: scheduledAt,
+        };
+
+        try {
+            await addDoc(collection(db, getPublicCollectionPath('orders')), newOrder);
+            setCart([]);
+            setScheduleTime('');
+            setOrderSuccess(true);
+            setTimeout(() => setOrderSuccess(false), 5000);
+            console.log('Order placed successfully.');
+        } catch (error) {
+            console.error('Error placing order:', error);
+        }
+    };
+
+    // Customer View Renderer
+    if (activeOrder) {
+        // Show active order status
+        return (
+            <div className="p-8 bg-white rounded-xl shadow-2xl max-w-lg mx-auto border-t-4 border-indigo-600">
+                <h2 className="text-3xl font-bold mb-4 text-center text-indigo-600">
+                    {t.order_active}
+                </h2>
+                <div className="text-center mb-6">
+                    <Loader2 className={`w-10 h-10 mx-auto animate-spin ${
+                        activeOrder.status === 2 ? 'text-green-500' : 'text-indigo-500'
+                    }`} />
+                </div>
+                
+                <div className="space-y-3 p-4 bg-gray-50 rounded-lg">
+                    <p className="text-xl font-semibold">{t.order_status}</p>
+                    <div className={`py-2 px-3 rounded-lg text-lg font-bold ${activeOrder.status === 2 ? 'bg-green-200 text-green-800' : 'bg-blue-200 text-blue-800'}`}>
+                        {activeOrder.statusText}
+                    </div>
+                    <p className="text-sm text-gray-500">
+                        Order #{activeOrder.id.substring(0, 8)} for {activeOrder.customerName}.
+                    </p>
+                    {/* Display Scheduled Time */}
+                    <p className="text-md font-semibold text-gray-700 flex items-center">
+                        <Clock className="w-4 h-4 mr-1 text-indigo-600"/> {t.order_scheduled_for} {activeOrder.scheduledAt || t.general_asap}
+                    </p>
+                    {activeOrder.createdAt && (
+                         <p className="text-xs text-gray-500">
+                            Placed: {new Date(activeOrder.createdAt).toLocaleTimeString()}
+                        </p>
+                    )}
+                </div>
+
+                <h3 className="text-xl font-semibold mt-6 mb-3 border-b pb-1">{t.order_items}</h3>
+                <ul className="space-y-2 max-h-40 overflow-y-auto pr-2">
+                    {activeOrder.items.map((item, index) => (
+                        <li key={index} className="flex justify-between text-gray-700 text-sm">
+                            <span>{item.quantity}x {item.name}</span>
+                            <span className="font-medium">${(item.quantity * item.price).toFixed(2)}</span>
+                        </li>
+                    ))}
+                </ul>
+                <p className="text-2xl font-bold text-right mt-4 pt-4 border-t border-gray-300">
+                    {t.order_total} ${activeOrder.total.toFixed(2)}
+                </p>
+            </div>
+        );
+    }
+
+    // Show menu for new orders
+    return (
+        <div className="p-6 bg-white rounded-xl shadow-xl">
+            <h2 className="text-3xl font-extrabold mb-6 text-center text-indigo-700">
+                {t.welcome}
+            </h2>
+
+            {orderSuccess && (
+                <div className="mb-4 p-3 bg-green-100 text-green-700 rounded-lg flex items-center">
+                    <CheckCheck className="w-5 h-5 mr-2" /> {t.order_success}
+                </div>
+            )}
+            
+            <div className="flex flex-col lg:flex-row gap-6">
+                
+                {/* Menu Panel */}
+                <div className="lg:w-2/3">
+                    <h3 className="text-xl font-semibold mb-3 border-b pb-1 text-gray-800">
+                        {t.menu_title} ({menuItems.length})
+                    </h3>
+                    <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2">
+                        {menuItems.length === 0 ? (
+                            <p className="text-gray-500 italic">{t.menu_empty}</p>
+                        ) : (
+                            menuItems.map(item => (
+                                <div key={item.id} className="flex justify-between items-center p-3 bg-gray-50 border border-gray-20-rounded-lg shadow-sm hover:shadow-md transition duration-150">
+                                    <div className="flex items-center space-x-3">
+                                        {item.imageBase64 ? (
+                                            <img 
+                                                src={item.imageBase64} 
+                                                alt={item.name} 
+                                                className="w-16 h-16 object-cover rounded-md flex-shrink-0 border border-gray-300" 
+                                            />
+                                        ) : (
+                                            <div className="w-16 h-16 bg-gray-200 rounded-md flex items-center justify-center flex-shrink-0">
+                                                <Utensils className="w-6 h-6 text-gray-500" />
+                                            </div>
+                                        )}
+                                        <div>
+                                            <p className="font-bold text-gray-800">{item.name}</p>
+                                            <p className="text-sm text-gray-600">{item.description}</p>
+                                            <p className="text-md font-semibold text-indigo-600">${item.price.toFixed(2)}</p>
+                                        </div>
+                                    </div>
+                                    <Button onClick={() => handleAddToCart(item)} className="text-sm py-1 px-3">
+                                        Add
+                                    </Button>
+                                </div>
+                            ))
+                        )}
+                    </div>
+                    {/* New: Feedback Section Integrated Here */}
+                    <FeedbackSection db={db} userId={userId} feedback={feedback} isAuthReady={isAuthReady} t={t} />
+                </div>
+
+                {/* Cart Panel */}
+                <div className="lg:w-1/3 bg-indigo-50 p-4 rounded-lg shadow-inner sticky top-0 h-fit">
+                    <h3 className="text-xl font-bold mb-3 flex justify-between items-center text-indigo-800">
+                        <Wallet className="w-5 h-5 mr-2" /> {t.cart_title}
+                        <button onClick={() => setIsCartOpen(!isCartOpen)} className="text-indigo-600 hover:text-indigo-800 transition duration-150">
+                            {isCartOpen ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                        </button>
+                    </h3>
+
+                    {isCartOpen && (
+                        <div className="space-y-3 mb-4 border-b pb-4">
+                            {cart.length === 0 ? (
+                                <p className="text-gray-600 italic">{t.cart_empty}</p>
+                            ) : (
+                                cart.map(item => (
+                                    <div key={item.id} className="flex justify-between items-center bg-white p-2 rounded-lg shadow-sm">
+                                        <div className="flex-1">
+                                            <p className="font-medium text-gray-800">{item.name}</p>
+                                            <p className="text-sm text-gray-500">${item.price.toFixed(2)}</p>
+                                        </div>
+                                        <div className="flex items-center space-x-2">
+                                            <button onClick={() => updateQuantity(item.id, -1)} className="text-indigo-600 hover:text-indigo-800">-</button>
+                                            <span className="font-bold text-lg w-4 text-center">{item.quantity}</span>
+                                            <button onClick={() => updateQuantity(item.id, 1)} className="text-indigo-600 hover:text-indigo-800">+</button>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </div>
+                    )}
+
+                    <input
+                        type="text"
+                        placeholder={t.input_name}
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        className="w-full p-2 mb-3 border border-indigo-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                    />
+                    
+                    {/* Scheduled Time Input */}
+                    <label htmlFor="schedule-time" className="block text-sm font-medium text-gray-700 mb-1">
+                        {t.input_schedule}
+                    </label>
+                    <input
+                        id="schedule-time"
+                        type="time"
+                        value={scheduleTime}
+                        onChange={(e) => setScheduleTime(e.target.value)}
+                        className="w-full p-2 mb-3 border border-indigo-300 rounded-lg focus:ring-indigo-500 focus:border-indigo-500"
+                    />
+                    {/* End Scheduled Time Input */}
+
+                    <p className="text-xl font-bold mb-4 text-indigo-900 flex justify-between">
+                        <span>{t.order_total}</span>
+                        <span>${cartTotal.toFixed(2)}</span>
+                    </p>
+
+                    <Button 
+                        onClick={handlePlaceOrder} 
+                        disabled={!isAuthReady || cart.length === 0 || !name} 
+                        className="w-full"
+                    >
+                        {t.button_place_order}
+                    </Button>
+                    <p className="text-xs text-center text-gray-500 mt-2">Your ID: {userId ? userId.substring(0, 8) + '...' : 'Loading...'}</p>
+
+                </div>
+            </div>
+        </div>
+    );
+};
+
+
+// --- Main Application Component ---
+const App = () => {
+    const [view, setView] = useState('Customer'); 
+    const [userId, setUserId] = useState(null);
+    const [isAuthReady, setIsAuthReady] = useState(false);
+    const [isChefSessionActive, setIsChefSessionActive] = useState(false); 
+    const [menuItems, setMenuItems] = useState([]);
+    const [orders, setOrders] = useState([]);
+    const [feedback, setFeedback] = useState([]); // State for feedback
+    const [language, setLanguage] = useState('en'); 
+    const t = translations[language]; 
+
+    // 1. Firebase Initialization and Authentication
+    useEffect(() => {
+        if (!firebaseConfig) {
+            console.error('Firebase config not available. Cannot initialize.');
+            return;
+        }
+
+        const handleAuth = async () => {
+            try {
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+            } catch (error) {
+                console.error('Firebase Authentication Error:', error);
+            }
+        };
+
+        const unsubscribe = onAuthStateChanged(auth, (user) => {
+            if (user) {
+                setUserId(user.uid);
+            } else {
+                setUserId(crypto.randomUUID()); // Fallback non-authenticated ID
+            }
+            setIsAuthReady(true); 
+        });
+
+        handleAuth();
+        return () => unsubscribe();
+    }, []);
+    
+    // 2. Data Listener (Public Menu Items)
+    useEffect(() => {
+        if (!db || !userId) { 
+            console.log('Menu Item Listener BLOCKED: Waiting for Firebase initialization or userId.');
+            return;
+        }
+
+        console.log('Attaching menuItems listener...');
+        const itemsCollectionRef = collection(db, getPublicCollectionPath('menuItems'));
+        
+        const unsubscribe = onSnapshot(itemsCollectionRef, (snapshot) => {
+            const items = snapshot.docs.map(doc => ({
+                id: doc.id,
+                ...doc.data(),
+                price: doc.data().price || 0,
+            }));
+            setMenuItems(items);
+            console.log(`Successfully loaded ${items.length} menu items.`);
+        }, (error) => {
+            console.error('Error listening to menuItems:', error.message);
+        });
+
+        return () => {
+            console.log('Detaching menuItems listener.');
+            unsubscribe();
+        }
+    }, [db, userId]);
+
+    // 3. Data Listener (Public Orders)
+    useEffect(() => {
+        if (!db || !userId) {
+            console.log('Orders Listener BLOCKED: Waiting for Firebase initialization or userId.');
+            return;
+        }
+
+        console.log('Attaching orders listener...');
+        const ordersCollectionRef = collection(db, getPublicCollectionPath('orders'));
+        
+        const unsubscribe = onSnapshot(ordersCollectionRef, (snapshot) => {
+            const ordersList = snapshot.docs.map(doc => ({
+                id: doc.id,
+                ...doc.data(),
+                total: doc.data().total || 0,
+                status: doc.data().status || 0,
+            }));
+            // Sort by status (New first) and then by time
+            ordersList.sort((a, b) => {
+                if (a.status !== b.status) {
+                    return a.status - b.status;
+                }
+                return a.createdAt - b.createdAt;
+            });
+            setOrders(ordersList);
+            console.log(`Successfully loaded ${ordersList.length} orders.`);
+        }, (error) => {
+            console.error('Error listening to orders:', error.message);
+        });
+
+        return () => {
+            console.log('Detaching orders listener.');
+            unsubscribe();
+        }
+    }, [db, userId]);
+
+    // 4. Data Listener (Public Feedback)
+    useEffect(() => {
+        if (!db || !userId) {
+            console.log('Feedback Listener BLOCKED: Waiting for Firebase initialization or userId.');
+            return;
+        }
+
+        console.log('Attaching feedback listener...');
+        const feedbackCollectionRef = collection(db, getPublicCollectionPath('feedback'));
+        
+        const unsubscribe = onSnapshot(feedbackCollectionRef, (snapshot) => {
+            const feedbackList = snapshot.docs.map(doc => ({
+                id: doc.id,
+                ...doc.data(),
+                rating: doc.data().rating || 0,
+            }));
+            // Sort by creation time (most recent first)
+            feedbackList.sort((a, b) => b.createdAt - a.createdAt);
+            setFeedback(feedbackList);
+            console.log(`Successfully loaded ${feedbackList.length} feedback items.`);
+        }, (error) => {
+            console.error('Error listening to feedback:', error.message);
+        });
+
+        return () => {
+            console.log('Detaching feedback listener.');
+            unsubscribe();
+        }
+    }, [db, userId]);
+
+    const renderView = () => {
+        // Pass the translation object 't' down to all children
+        const props = { db, userId, isAuthReady, menuItems, orders, feedback, t };
+
+        if (!isAuthReady) {
+            return (
+                <div className="text-center p-10">
+                    <Loader2 className="w-12 h-12 text-indigo-500 animate-spin mx-auto mb-4" />
+                    <p className="text-xl font-semibold text-gray-700">{t.auth_connecting}</p>
+                    <p className="text-sm text-gray-500">{t.auth_authenticating}</p>
+                </div>
+            );
+        }
+
+        switch (view) {
+            case 'Chef':
+                if (isChefSessionActive) {
+                    return (
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-7xl mx-auto p-4">
+                            <MenuItemManager {...props} />
+                            <OrderFulfillmentView {...props} viewRole="Chef" />
+                        </div>
+                    );
+                }
+                return <ChefLogin {...props} onLoginSuccess={setIsChefSessionActive} />;
+                
+            case 'Cashier':
+                return (
+                    <div className="max-w-4xl mx-auto p-4">
+                        <OrderFulfillmentView {...props} viewRole="Cashier" />
+                    </div>
+                );
+            case 'Customer':
+            default:
+                // Note: CustomerOrderingView now receives 'feedback' prop
+                return (
+                    <div className="max-w-5xl mx-auto p-4">
+                        <CustomerOrderingView {...props} />
+                    </div>
+                );
+        }
+    };
+    
+    const currentRole = isChefSessionActive ? 'CHEF (SESSION)' : 'CUSTOMER';
+
+    return (
+        <div className="min-h-screen bg-gray-100 font-sans">
+            <header className="bg-white shadow-md p-4 sticky top-0 z-10">
+                <div className="max-w-7xl mx-auto flex flex-col sm:flex-row justify-between items-center">
+                    <h1 className="text-3xl font-extrabold text-indigo-700 mb-2 sm:mb-0">
+                        {t.app_name}
+                    </h1>
+                    
+                    {/* Navigation Buttons */}
+                    <div className="flex space-x-3">
+                        <button 
+                            onClick={() => { setView('Customer'); setIsChefSessionActive(false); }}
+                            className={`p-2 rounded-lg text-sm font-medium transition duration-150 flex items-center ${view === 'Customer' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-30'}`}
+                            disabled={!isAuthReady}
+                        >
+                            <User className="w-4 h-4 mr-1" /> {t.view_customer}
+                        </button>
+                        <button 
+                            onClick={() => setView('Chef')} 
+                            className={`p-2 rounded-lg text-sm font-medium transition duration-150 flex items-center ${view === 'Chef' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-30'}`}
+                            disabled={!isAuthReady}
+                        >
+                            <ChefHat className="w-4 h-4 mr-1" /> {t.view_chef}
+                        </button>
+                        <button 
+                            onClick={() => { setView('Cashier'); setIsChefSessionActive(false); }}
+                            className={`p-2 rounded-lg text-sm font-medium transition duration-150 flex items-center ${view === 'Cashier' ? 'bg-indigo-600 text-white shadow-lg' : 'bg-gray-200 text-gray-700 hover:bg-gray-30'}`}
+                            disabled={!isAuthReady}
+                        >
+                            <Wallet className="w-4 h-4 mr-1" /> {t.view_cashier}
+                        </button>
+
+                        {/* Language Switcher */}
+                        <div className="relative">
+                            <select
+                                value={language}
+                                onChange={(e) => setLanguage(e.target.value)}
+                                className="appearance-none block w-full p-2 rounded-lg text-sm font-medium bg-gray-200 text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 pr-8"
+                            >
+                                <option value="en">🇺🇸 English</option>
+                                <option value="fr">🇫🇷 Français</option>
+                            </select>
+                            <Globe className="w-4 h-4 text-gray-500 absolute right-2 top-1/2 transform -translate-y-1/2 pointer-events-none" />
+                        </div>
+                    </div>
+                </div>
+                
+                {/* Social Media Links Section */}
+                <div className="max-w-7xl mx-auto mt-2 pt-2 border-t border-gray-100 flex justify-center space-x-4">
+                    <SocialLink icon={Instagram} href="https://instagram.com/kaymatant" label="Instagram" />
+                    <SocialLink icon={Facebook} href="https://facebook.com/kaymatant" label="Facebook" />
+                    <SocialLink icon={Twitter} href="https://x.com/kaymatant" label="X (Twitter)" />
+                    <SocialLink icon={Linkedin} href="https://linkedin.com/company/kaymatant" label="LinkedIn" />
+                    <SocialLink icon={Youtube} href="https://youtube.com/kaymatant" label="YouTube" />
+                </div>
+                {/* End Social Media Links Section */}
+
+                <div className="text-center mt-2 text-xs text-gray-500">
+                    Your User ID: <span className="font-mono bg-gray-200 px-1 rounded">{userId || 'N/A'}</span>
+                    | Role: <span className={`font-mono px-1 rounded ${isChefSessionActive ? 'bg-indigo-200 text-indigo-800' : 'bg-gray-200 text-gray-700'}`}>{currentRole}</span>
+                </div>
+            </header>
+
+            <main className="py-8">
+                {renderView()}
+            </main>
+        </div>
+    );
+};
+
+export default App;
